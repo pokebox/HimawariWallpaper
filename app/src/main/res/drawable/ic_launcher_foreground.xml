@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标前景：地球 + 晨昏线（108x108 视口，内容收在中心 66dp 安全区内） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 地球本体 -->
+    <path
+        android:fillColor="#4FA3FF"
+        android:pathData="M54,24 a30,30 0 1,0 0,60 a30,30 0 1,0 0,-60 z" />
+
+    <!-- 夜半球（晨昏线） -->
+    <path
+        android:fillColor="#123A63"
+        android:pathData="M54,24 a30,30 0 0,0 0,60 a16,30 0 0,1 0,-60 z" />
+
+    <!-- 外圈高光 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,21 a33,33 0 1,0 0,66 a33,33 0 1,0 0,-66 z"
+        android:strokeColor="#BFE0FF"
+        android:strokeWidth="2"
+        android:strokeAlpha="0.75" />
+</vector>

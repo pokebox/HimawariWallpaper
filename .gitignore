@@ -1,0 +1,25 @@
+# ===== Gradle =====
+.gradle/
+.kotlin/
+build/
+
+# ===== 构建产物 =====
+*.apk
+*.aab
+*.ap_
+/app/release/
+
+# ===== 本机配置（SDK 路径等机器相关信息，不应入库） =====
+local.properties
+
+# ===== IDE =====
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ===== 日志与系统文件 =====
+*.log
+.DS_Store
+Thumbs.db
