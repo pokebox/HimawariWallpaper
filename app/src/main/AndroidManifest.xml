@@ -28,6 +28,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".LogActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:label="@string/title_log" />
+
         <!-- 开机 / 应用更新后重新排定周期任务 -->
         <receiver
             android:name=".BootReceiver"

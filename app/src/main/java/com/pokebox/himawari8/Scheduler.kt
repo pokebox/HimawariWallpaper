@@ -19,6 +19,7 @@ object Scheduler {
         val minutes = Prefs.intervalMin(context)
             .coerceAtLeast(Prefs.MIN_INTERVAL_MIN)
             .toLong()
+        Logger.i("排定周期任务，间隔 = $minutes 分钟")
 
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)

@@ -8,12 +8,16 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * 壁纸更新流程（供界面「立即更新」与后台周期任务共用）。
+ * 壁纸更新流程（供界面「立即获取最新图像」与后台周期任务共用）。
  *
  * 注意：[run] 是阻塞操作（联网 + 解码），必须在非主线程调用；
  * 界面侧由 MainActivity 起线程执行，后台侧由 WorkManager 的 Worker 执行。
+ *
+ * 全过程写入 [Logger]，可在「日志」页面回看。
  */
 object WallpaperUpdater {
+
+    const val PREVIEW_FILE = "preview.jpg"
 
     @Volatile
     var lastStatus: String = "尚未更新"
@@ -34,44 +38,62 @@ object WallpaperUpdater {
 
     /** 执行一次完整更新：取最新时刻 → 合成 → 设为壁纸 → 存预览。 */
     fun run(context: Context): Boolean {
+        Logger.init(context)
+        Logger.sep("开始一次更新")
+
         var ok = false
         var status: String
         try {
-            val time = HimawariClient.getLatestTime()
+            // 先确定联网方式（手动代理 / 系统代理 / 直连）
+            HimawariClient.prepare(context)
+
+            val (w, h) = targetSize(context)
+            Logger.i("目标壁纸尺寸 = ${w}×${h}")
+
+            // 1) 取最新时刻：优先 latest.json，失败则退回设备时钟推算的 10 分钟槽位
+            var time = HimawariClient.getLatestTime()
             if (time == null) {
-                status = "失败：无法获取最新图像时刻"
+                Logger.w("latest.json 不可用，改用设备时钟推算的槽位继续尝试")
+                time = HimawariClient.currentSlotTime()
+            }
+
+            // 2) 合成（内部含按 10 分钟槽位回退）
+            val level = Prefs.level(context)
+            val style = Prefs.style(context)
+            val bmp = HimawariClient.renderFrame(
+                timeUtc = time,
+                level = level,
+                targetW = w,
+                targetH = h,
+                style = style
+            )
+
+            if (bmp == null) {
+                status = "失败：图像下载失败（已回退多个槽位仍无数据，详见日志）"
             } else {
-                val (w, h) = targetSize(context)
-                val bmp = HimawariClient.renderFrame(
-                    timeUtc = time,
-                    level = Prefs.level(context),
-                    targetW = w,
-                    targetH = h,
-                    style = Prefs.style(context)
-                )
-                if (bmp == null) {
-                    status = "失败：图像下载失败（该时刻无数据）"
-                } else {
-                    applyWallpaper(context, bmp)
-                    savePreview(context, bmp)
-                    bmp.recycle()
-                    status = "成功 · 卫星时刻 $time UTC"
-                    ok = true
-                }
+                applyWallpaper(context, bmp)
+                savePreview(context, bmp)
+                bmp.recycle()
+                status = "成功 · 卫星时刻 $time UTC"
+                ok = true
             }
         } catch (e: Exception) {
+            Logger.e("更新过程抛出异常", e)
             status = "失败：${e.message ?: e.javaClass.simpleName}"
         }
 
         lastStatus = status
         Prefs.setLastStatus(context, status)
+        Logger.i("更新结束 结果=${if (ok) "成功" else "失败"} 状态=$status")
         return ok
     }
 
     private fun applyWallpaper(context: Context, bmp: Bitmap) {
         val wm = WallpaperManager.getInstance(context)
+        Logger.i("设为桌面壁纸 ${bmp.width}×${bmp.height}")
         wm.setBitmap(bmp)
         if (Prefs.setLockScreen(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            Logger.i("同时设为锁屏壁纸")
             wm.setBitmap(bmp, null, true, WallpaperManager.FLAG_LOCK)
         }
     }
@@ -86,10 +108,9 @@ object WallpaperUpdater {
                 preview.compress(Bitmap.CompressFormat.JPEG, 85, it)
             }
             preview.recycle()
-        } catch (ignored: Exception) {
-            // 预览失败不影响壁纸本身
+            Logger.d("已保存预览图 ${preview.width}×${preview.height}")
+        } catch (e: Exception) {
+            Logger.w("保存预览图失败", e)
         }
     }
-
-    const val PREVIEW_FILE = "preview.jpg"
 }

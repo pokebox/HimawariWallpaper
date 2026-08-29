@@ -13,6 +13,7 @@ object Prefs {
     private const val K_AUTO = "auto_update"
     private const val K_LOCK = "set_lock"
     private const val K_STATUS = "last_status"
+    private const val K_PROXY = "proxy"
 
     /** 填充方式，语义同 ImageView.ScaleType */
     const val STYLE_FILL = "FILL"        // 等比铺满，居中裁剪
@@ -42,4 +43,11 @@ object Prefs {
 
     fun lastStatus(c: Context): String = sp(c).getString(K_STATUS, "尚未更新") ?: "尚未更新"
     fun setLastStatus(c: Context, v: String) = sp(c).edit { putString(K_STATUS, v) }
+
+    /**
+     * 手动指定的 HTTP 代理，格式 "host:port"（如 192.168.1.5:7897）。
+     * 留空表示不强制代理，交由系统自动检测。
+     */
+    fun proxy(c: Context): String = sp(c).getString(K_PROXY, "") ?: ""
+    fun setProxy(c: Context, v: String) = sp(c).edit { putString(K_PROXY, v.trim()) }
 }

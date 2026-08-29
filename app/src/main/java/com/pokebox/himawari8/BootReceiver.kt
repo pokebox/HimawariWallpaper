@@ -14,6 +14,8 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                Logger.init(context)
+                Logger.i("收到开机/更新广播 action=${intent.action}")
                 if (Prefs.autoUpdate(context)) Scheduler.enable(context)
             }
         }

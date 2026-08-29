@@ -1,6 +1,8 @@
 <resources>
 
-    <style name="Theme.HimawariWallpaper" parent="Theme.AppCompat.DayNight.DarkActionBar">
+    <!-- 用 NoActionBar + 自绘 Toolbar：Android 15+ 对 targetSdk 35+ 强制边到边，
+         自绘布局才能精确按 WindowInsets 下移，避免内容被状态栏遮挡。 -->
+    <style name="Theme.HimawariWallpaper" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>

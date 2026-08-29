@@ -1,5 +1,6 @@
 package com.pokebox.himawari8
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -7,8 +8,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.net.ConnectivityManager
+import android.os.Build
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -30,6 +35,8 @@ import kotlin.math.min
  * 而是先按目标壁纸尺寸算出「源图可见区域 → 目标画布」的映射，
  * 只下载落在可见区域内的瓦片，边下载边缩放绘制到目标 Bitmap，
  * 内存占用约等于一张壁纸 + 若干瓦片。
+ *
+ * 每一步都会写入 [Logger]，可在「日志」页面看到 URL、HTTP 状态码、耗时与异常。
  */
 object HimawariClient {
 
@@ -37,27 +44,136 @@ object HimawariClient {
     private const val LATEST_URL = "$BASE/latest.json"
     private const val TILE = 550
     private const val SLOT_MS = 10 * 60 * 1000L   // 卫星每 10 分钟一拍
+    private const val TIME_PATTERN = "yyyy-MM-dd HH:mm:ss"
 
-    /** 返回最新图像时刻，格式 "yyyy-MM-dd HH:mm:ss"（UTC），失败返回 null。 */
-    fun getLatestTime(): String? {
-        val body = httpGet(LATEST_URL) ?: return null
-        return try {
-            val json = JSONObject(String(body, Charsets.UTF_8))
-            if (json.has("date")) json.getString("date") else null
-        } catch (e: Exception) {
-            null
+    /** 国际链路丢包较重，超时给得宽松一些 */
+    private const val CONNECT_TIMEOUT = 25_000
+    private const val READ_TIMEOUT = 45_000
+
+    /** 每批并行下载的瓦片数：用来限制内存，避免一次缓存全部瓦片字节 */
+    private const val CHUNK = 16
+
+    /** 本次请求使用的代理；为 null 表示直连。由 [prepare] 设置。 */
+    @Volatile
+    private var proxy: Proxy? = null
+
+    /**
+     * 每次联网前调用：确定使用哪个代理。
+     *
+     * 优先用户在设置里手填的 [Prefs.proxy]（格式 host:port）；
+     * 否则退回系统代理（JVM 属性 → ConnectivityManager 的默认代理）。
+     */
+    fun prepare(context: Context) {
+        proxy = resolveProxy(context)
+        Logger.i("联网方式 = ${proxy?.let { "代理 ${it.address()}" } ?: "直连"}")
+    }
+
+    private fun resolveProxy(context: Context): Proxy? {
+        // 1) 用户手填
+        val manual = Prefs.proxy(context)
+        if (manual.isNotBlank()) {
+            val parts = manual.split(":")
+            val port = parts.getOrNull(1)?.trim()?.toIntOrNull()
+            if (parts[0].isNotBlank() && port != null) {
+                Logger.i("使用手动代理 $manual")
+                return Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(parts[0].trim(), port))
+            }
+            Logger.w("手动代理格式不正确（应为 host:port），已忽略：$manual")
         }
+
+        // 2) JVM 系统属性（系统给网络配置代理时 ConnectivityManager 会写入）
+        val host = System.getProperty("https.proxyHost") ?: System.getProperty("http.proxyHost")
+        val port = (System.getProperty("https.proxyPort") ?: System.getProperty("http.proxyPort"))
+            ?.toIntOrNull()
+        if (!host.isNullOrBlank() && port != null && port > 0) {
+            Logger.i("检测到系统代理 $host:$port")
+            return Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(host, port))
+        }
+
+        // 3) API 28+ 系统默认代理（getDefaultProxy 返回的是 ProxyInfo，需转成 java.net.Proxy）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = context.getSystemService(ConnectivityManager::class.java)?.defaultProxy
+            val h = info?.host
+            val pt = info?.port ?: 0
+            if (!h.isNullOrBlank() && pt > 0) {
+                Logger.i("使用系统默认代理 $h:$pt")
+                return Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(h, pt))
+            }
+        }
+        return null
+    }
+
+    /**
+     * 获取最新图像时刻，格式 "yyyy-MM-dd HH:mm:ss"（UTC）。
+     *
+     * 失败会重试 [retries] 次（线性退避），每次都把 HTTP 状态码 / 异常写进日志，
+     * 便于区分是 DNS 失败、连接超时、还是服务端返回非 200。
+     */
+    fun getLatestTime(retries: Int = 3): String? {
+        Logger.d("开始获取最新图像时刻 url=$LATEST_URL")
+        repeat(retries) { attempt ->
+            val r = httpGet(LATEST_URL)
+            when {
+                r.bytes != null -> {
+                    Logger.i("latest.json 成功 code=${r.code} 字节=${r.bytes.size} 耗时=${r.ms}ms")
+                    return try {
+                        val json = JSONObject(String(r.bytes, Charsets.UTF_8))
+                        val date = if (json.has("date")) json.getString("date") else null
+                        if (date.isNullOrBlank()) {
+                            Logger.w("latest.json 缺少 date 字段，原始内容=${String(r.bytes, Charsets.UTF_8)}")
+                            null
+                        } else {
+                            Logger.i("解析到最新时刻 = $date")
+                            date
+                        }
+                    } catch (e: Exception) {
+                        Logger.e("latest.json JSON 解析失败", e)
+                        null
+                    }
+                }
+
+                r.code != 0 -> Logger.w(
+                    "latest.json 第 ${attempt + 1}/$retries 次失败 HTTP=${r.code} 耗时=${r.ms}ms"
+                )
+
+                else -> Logger.w(
+                    "latest.json 第 ${attempt + 1}/$retries 次异常 ${r.errorText} 耗时=${r.ms}ms"
+                )
+            }
+            if (attempt < retries - 1) {
+                try {
+                    Thread.sleep(800L * (attempt + 1))
+                } catch (ignored: InterruptedException) {
+                }
+            }
+        }
+        Logger.e("latest.json 连续 $retries 次均未成功")
+        return null
+    }
+
+    /**
+     * latest.json 不可用时的兜底：用设备当前 UTC 时间推算所在 10 分钟槽位。
+     * 卫星约每 10 分钟出一图，配合 [renderFrame] 的回退逻辑通常仍能拿到有效帧。
+     */
+    fun currentSlotTime(): String {
+        val d = Date()
+        floorToSlot(d)
+        val s = format(d, TIME_PATTERN)
+        Logger.i("改用设备时钟推算槽位 = $s（UTC）")
+        return s
     }
 
     /**
      * 合成指定时刻的全圆盘图，直接输出目标尺寸。
+     *
+     * 若该时刻瓦片不全（服务端尚未发布），按 Python 版逻辑向前回退一个 10 分钟槽位重试，
+     * 最多 [maxRollback] 次。
      *
      * @param timeUtc  起始时刻 "yyyy-MM-dd HH:mm:ss"（UTC）
      * @param level    每边瓦片数（1/2/4/8/16/20）
      * @param targetW  目标宽（建议屏宽）
      * @param targetH  目标高（建议屏高）
      * @param style    见 [Prefs.STYLE_FILL] 等
-     * @param maxRollback 该时刻无数据时，向前回退的槽位数
      * @return 合成后的 Bitmap；全部失败返回 null
      */
     fun renderFrame(
@@ -68,19 +184,40 @@ object HimawariClient {
         style: String,
         maxRollback: Int = 6
     ): Bitmap? {
-        var d = parse(timeUtc) ?: return null
+        // 注意：先收敛成非空 Date 再放进 repeat 的 lambda，
+        // 否则 nullable var 被 lambda 捕获后无法智能转换。
+        val start = parse(timeUtc)
+        if (start == null) {
+            Logger.e("无法解析时刻字符串：$timeUtc")
+            return null
+        }
+        var d: Date = start
         floorToSlot(d)
-        repeat(maxRollback) {
+
+        repeat(maxRollback) { i ->
+            val stamp = format(d, TIME_PATTERN)
+            if (i > 0) Logger.i("回退尝试 ${i + 1}/$maxRollback：改用上一槽位 $stamp")
             val bmp = tryRender(d, level, targetW, targetH, style)
-            if (bmp != null) return bmp
+            if (bmp != null) {
+                Logger.i("合成完成 输出=${bmp.width}×${bmp.height} 使用时刻=$stamp")
+                return bmp
+            }
             d = Date(d.time - SLOT_MS)
         }
+        Logger.e("连续 $maxRollback 个槽位均无可用的完整图像")
         return null
     }
 
     // ---------------------------------------------------------------- 内部实现
 
     private class Job(val x: Int, val y: Int, val src: Rect, val dst: RectF)
+
+    private class HttpResult(
+        val code: Int,          // HTTP 状态码，0 表示请求根本没走到响应阶段
+        val bytes: ByteArray?,  // 仅 200 时非空
+        val errorText: String?, // 异常摘要
+        val ms: Long            // 耗时
+    )
 
     private fun tryRender(date: Date, level: Int, w: Int, h: Int, style: String): Bitmap? {
         val size = level * TILE
@@ -113,35 +250,87 @@ object HimawariClient {
                 jobs.add(Job(x, y, src, dst))
             }
         }
-        if (jobs.isEmpty()) return null
-
-        // 2) 并行下载所需瓦片
-        val bytes = arrayOfNulls<ByteArray>(jobs.size)
-        val pool = Executors.newFixedThreadPool(min(8, jobs.size))
-        val futures = jobs.mapIndexed { i, job ->
-            pool.submit { bytes[i] = httpGet(tileUrl(date, level, job.x, job.y)) }
+        if (jobs.isEmpty()) {
+            Logger.w("可见区域为空，无需下载（style=$style size=$size 目标=${w}×${h}）")
+            return null
         }
-        for (f in futures) {
-            try {
-                f.get()
-            } catch (ignored: Exception) {
-            }
-        }
-        pool.shutdown()
 
-        // 3) 任一瓦片缺失即判定该时刻数据不完整，交给回退逻辑
-        if (bytes.any { it == null }) return null
+        Logger.i(
+            "准备合成 时刻=${format(date, TIME_PATTERN)} level=$level " +
+                "源图=${size}×${size} 目标=${w}×${h} style=$style " +
+                "可见区=(${srcRect.left},${srcRect.top},${srcRect.right},${srcRect.bottom}) " +
+                "需下载瓦片=${jobs.size}/${level * level}"
+        )
+        Logger.d("瓦片 URL 示例：${tileUrl(date, level, jobs[0].x, jobs[0].y)}")
 
-        // 4) 边解码边绘制到目标画布
+        // 2) 分块下载 + 边下边绘制：内存只保留一批瓦片，
+        //    否则 level=20 时 400 块的字节数组同时驻留会吃掉数百 MB。
+        val t0 = System.currentTimeMillis()
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.BLACK)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        for (i in jobs.indices) {
-            val data = bytes[i] ?: continue
-            val tile = BitmapFactory.decodeByteArray(data, 0, data.size) ?: continue
-            canvas.drawBitmap(tile, jobs[i].src, jobs[i].dst, paint)
-            tile.recycle()
+        val pool = Executors.newFixedThreadPool(min(CHUNK, jobs.size))
+        var firstFail: String? = null
+
+        try {
+            for (start in jobs.indices step CHUNK) {
+                val end = min(jobs.size, start + CHUNK)
+                val chunk = (start until end).toList()
+                val results = arrayOfNulls<HttpResult>(chunk.size)
+
+                val futures = chunk.mapIndexed { k, i ->
+                    pool.submit {
+                        results[k] = httpGet(tileUrl(date, level, jobs[i].x, jobs[i].y))
+                    }
+                }
+                for (f in futures) {
+                    try {
+                        f.get()
+                    } catch (ignored: Exception) {
+                    }
+                }
+
+                var chunkOk = true
+                for (k in chunk.indices) {
+                    val i = chunk[k]
+                    val r = results[k]
+                    val data = r?.bytes
+
+                    if (data == null) {
+                        val why = when {
+                            r == null -> "未执行"
+                            r.code != 0 -> "HTTP=${r.code}"
+                            else -> r.errorText ?: "未知"
+                        }
+                        chunkOk = false
+                        if (firstFail == null) {
+                            firstFail = "瓦片(${jobs[i].x},${jobs[i].y}) $why url=${tileUrl(date, level, jobs[i].x, jobs[i].y)}"
+                        }
+                        continue
+                    }
+
+                    val tile = BitmapFactory.decodeByteArray(data, 0, data.size)
+                    if (tile == null) {
+                        Logger.w("瓦片(${jobs[i].x},${jobs[i].y}) 解码失败")
+                        chunkOk = false
+                        if (firstFail == null) firstFail = "瓦片(${jobs[i].x},${jobs[i].y}) 解码失败"
+                        continue
+                    }
+                    canvas.drawBitmap(tile, jobs[i].src, jobs[i].dst, paint)
+                    tile.recycle()
+                }
+
+                Logger.i("瓦片进度 $end/${jobs.size} 耗时=${System.currentTimeMillis() - t0}ms")
+
+                if (!chunkOk) {
+                    Logger.w("该时刻图像不完整，首个失败：$firstFail")
+                    out.recycle()
+                    return null
+                }
+            }
+        } finally {
+            pool.shutdown()
         }
         return out
     }
@@ -178,26 +367,26 @@ object HimawariClient {
                 val vh = h / s   // 源图中可见高度
                 val left = ((size - vw) / 2f).toInt()
                 val top = ((size - vh) / 2f).toInt()
-                val right = min(size, (left + ceil(vw)).toInt())
-                val bottom = min(size, (top + ceil(vh)).toInt())
+                val right = min(size, left + ceil(vw).toInt())
+                val bottom = min(size, top + ceil(vh).toInt())
                 Rect(left, top, right, bottom) to RectF(0f, 0f, w.toFloat(), h.toFloat())
             }
         }
     }
 
     private fun tileUrl(date: Date, level: Int, x: Int, y: Int): String {
-        val d = fmt(date, "yyyy/MM/dd")
-        val t = fmt(date, "HHmmss")
+        val d = format(date, "yyyy/MM/dd")
+        val t = format(date, "HHmmss")
         return "$BASE/${level}d/$TILE/$d/${t}_${x}_${y}.png"
     }
 
-    private fun fmt(date: Date, pattern: String): String =
+    private fun format(date: Date, pattern: String): String =
         SimpleDateFormat(pattern, Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }
             .format(date)
 
     private fun parse(s: String): Date? = try {
-        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        SimpleDateFormat(TIME_PATTERN, Locale.US)
             .apply { timeZone = TimeZone.getTimeZone("UTC") }
             .parse(s)
     } catch (e: Exception) {
@@ -213,19 +402,29 @@ object HimawariClient {
         d.time = cal.timeInMillis
     }
 
-    /** 简单的 GET 请求；非 200 或异常均返回 null。 */
-    private fun httpGet(url: String): ByteArray? {
+    /**
+     * GET 请求。非 200 或出现异常都不抛，而是把状态码 / 异常摘要返回给调用方记录。
+     */
+    private fun httpGet(url: String): HttpResult {
+        val t0 = System.currentTimeMillis()
         var conn: HttpURLConnection? = null
         return try {
-            conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
+            val p = proxy
+            conn = (if (p != null) URL(url).openConnection(p) else URL(url).openConnection())
+                as HttpURLConnection
+            conn.connectTimeout = CONNECT_TIMEOUT
+            conn.readTimeout = READ_TIMEOUT
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", "HimawariWallpaper/1.0")
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-            conn.inputStream.use { it.readBytes() }
+            val code = conn.responseCode
+            if (code != HttpURLConnection.HTTP_OK) {
+                HttpResult(code, null, null, System.currentTimeMillis() - t0)
+            } else {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                HttpResult(code, bytes, null, System.currentTimeMillis() - t0)
+            }
         } catch (e: Exception) {
-            null
+            HttpResult(0, null, "${e.javaClass.simpleName}: ${e.message}", System.currentTimeMillis() - t0)
         } finally {
             conn?.disconnect()
         }
