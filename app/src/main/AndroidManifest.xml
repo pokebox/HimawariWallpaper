@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 设置壁纸（普通权限，安装即授予） -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- 锁定壁纸为单屏、关闭桌面翻页横移（suggestDesiredDimensions 所需，普通权限） -->
+    <uses-permission android:name="android.permission.SET_WALLPAPER_HINTS" />
     <!-- 开机后恢复定时更新 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- 引导用户加入电池优化白名单 -->

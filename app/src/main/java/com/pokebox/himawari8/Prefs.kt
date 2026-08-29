@@ -32,7 +32,7 @@ object Prefs {
     fun level(c: Context): Int = sp(c).getInt(K_LEVEL, 4)
     fun setLevel(c: Context, v: Int) = sp(c).edit { putInt(K_LEVEL, v) }
 
-    fun style(c: Context): String = sp(c).getString(K_STYLE, STYLE_FILL) ?: STYLE_FILL
+    fun style(c: Context): String = sp(c).getString(K_STYLE, STYLE_FIT) ?: STYLE_FIT
     fun setStyle(c: Context, v: String) = sp(c).edit { putString(K_STYLE, v) }
 
     fun autoUpdate(c: Context): Boolean = sp(c).getBoolean(K_AUTO, true)
