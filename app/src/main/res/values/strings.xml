@@ -29,6 +29,7 @@
     <string name="label_lock_screen">同时设置为锁屏壁纸</string>
     <string name="label_level">清晰度（每边瓦片数，越高越清晰）</string>
     <string name="label_style">填充方式</string>
+    <string name="label_mode">壁纸铺法（单屏固定 / 全尺寸滚动）</string>
     <string name="label_proxy">HTTP 代理（host:port，留空则自动检测系统代理）</string>
     <string name="hint_proxy">例如 192.168.1.5:7897</string>
 
@@ -56,5 +57,10 @@
         <item>适应 Fit（完整显示，留黑边）</item>
         <item>拉伸 Stretch（铺满，比例变形）</item>
         <item>居中 Center（原始大小居中）</item>
+    </string-array>
+
+    <string-array name="mode_labels">
+        <item>单屏固定（完整居中，不随桌面翻页横移）</item>
+        <item>全尺寸滚动（随桌面翻页横移，横跨多页）</item>
     </string-array>
 </resources>

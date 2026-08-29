@@ -14,6 +14,11 @@ object Prefs {
     private const val K_LOCK = "set_lock"
     private const val K_STATUS = "last_status"
     private const val K_PROXY = "proxy"
+    private const val K_MODE = "wallpaper_mode"
+
+    /** 壁纸铺法（是否固定单屏 / 随桌面翻页横移） */
+    const val MODE_SINGLE = "SINGLE"   // 固定单屏：完整居中，不随桌面翻页横移
+    const val MODE_FULL = "FULL"       // 全尺寸：随桌面翻页横移（原行为，可滚动多页）
 
     /** 填充方式，语义同 ImageView.ScaleType */
     const val STYLE_FILL = "FILL"        // 等比铺满，居中裁剪
@@ -43,6 +48,10 @@ object Prefs {
 
     fun lastStatus(c: Context): String = sp(c).getString(K_STATUS, "尚未更新") ?: "尚未更新"
     fun setLastStatus(c: Context, v: String) = sp(c).edit { putString(K_STATUS, v) }
+
+    /** 壁纸铺法：默认单屏固定（完整居中、不跨页）。 */
+    fun mode(c: Context): String = sp(c).getString(K_MODE, MODE_SINGLE) ?: MODE_SINGLE
+    fun setMode(c: Context, v: String) = sp(c).edit { putString(K_MODE, v) }
 
     /**
      * 手动指定的 HTTP 代理，格式 "host:port"（如 192.168.1.5:7897）。

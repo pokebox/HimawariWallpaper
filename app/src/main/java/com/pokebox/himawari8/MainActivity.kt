@@ -40,6 +40,10 @@ class MainActivity : AppCompatActivity() {
         Prefs.STYLE_STRETCH,
         Prefs.STYLE_CENTER
     )
+    private val modeValues = arrayOf(
+        Prefs.MODE_SINGLE,
+        Prefs.MODE_FULL
+    )
 
     private lateinit var tvStatus: TextView
     private lateinit var progressBar: ProgressBar
@@ -48,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spInterval: Spinner
     private lateinit var spLevel: Spinner
     private lateinit var spStyle: Spinner
+    private lateinit var spMode: Spinner
     private lateinit var swAutoUpdate: SwitchCompat
     private lateinit var swLockScreen: SwitchCompat
     private lateinit var btnBattery: Button
@@ -72,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         spInterval = findViewById(R.id.spInterval)
         spLevel = findViewById(R.id.spLevel)
         spStyle = findViewById(R.id.spStyle)
+        spMode = findViewById(R.id.spMode)
         swAutoUpdate = findViewById(R.id.swAutoUpdate)
         swLockScreen = findViewById(R.id.swLockScreen)
         btnBattery = findViewById(R.id.btnBattery)
@@ -117,6 +123,10 @@ class MainActivity : AppCompatActivity() {
         spStyle.onItemSelectedListener = simpleListener { pos ->
             Prefs.setStyle(this, styleValues[pos])
             Logger.i("设置填充方式 = ${styleValues[pos]}")
+        }
+        spMode.onItemSelectedListener = simpleListener { pos ->
+            Prefs.setMode(this, modeValues[pos])
+            Logger.i("设置壁纸铺法 = ${modeValues[pos]}")
         }
         swAutoUpdate.setOnCheckedChangeListener { _, checked ->
             if (initializing) return@setOnCheckedChangeListener
@@ -232,6 +242,7 @@ class MainActivity : AppCompatActivity() {
         spInterval.adapter = adapterFor(R.array.interval_labels)
         spLevel.adapter = adapterFor(R.array.level_labels)
         spStyle.adapter = adapterFor(R.array.style_labels)
+        spMode.adapter = adapterFor(R.array.mode_labels)
     }
 
     private fun adapterFor(arrRes: Int): ArrayAdapter<CharSequence> =
@@ -243,6 +254,7 @@ class MainActivity : AppCompatActivity() {
         spInterval.setSelection(intervalValues.indexOf(Prefs.intervalMin(this)).coerceAtLeast(0))
         spLevel.setSelection(levelValues.indexOf(Prefs.level(this)).coerceAtLeast(0))
         spStyle.setSelection(styleValues.indexOf(Prefs.style(this)).coerceAtLeast(0))
+        spMode.setSelection(modeValues.indexOf(Prefs.mode(this)).coerceAtLeast(0))
         swAutoUpdate.isChecked = Prefs.autoUpdate(this)
         swLockScreen.isChecked = Prefs.setLockScreen(this)
         etProxy.setText(Prefs.proxy(this))

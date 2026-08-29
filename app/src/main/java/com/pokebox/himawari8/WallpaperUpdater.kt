@@ -24,15 +24,26 @@ object WallpaperUpdater {
         private set
 
     /**
-     * 壁纸目标尺寸：固定为「恰好一屏」的真实屏幕像素。
-     *
-     * 不再使用 WallpaperManager.desiredMinimumWidth/Height —— 该值在很多机型上是
-     * 屏幕宽度的约 2 倍（系统为桌面多页滚动预留的可视区），用它会让壁纸被拉伸成
-     * 横跨多页。配合 applyWallpaper() 里的 suggestDesiredDimensions，把壁纸锁成
-     * 单屏、固定不随桌面翻页横移，图像完整居中显示。
+     * 壁纸目标尺寸，取决于 [Prefs.mode]：
+     * - MODE_SINGLE（单屏固定）：返回恰好一屏的真实屏幕像素，配合 applyWallpaper()
+     *   里的 suggestDesiredDimensions 把壁纸锁成单屏、固定不随桌面翻页横移，图像完整居中。
+     * - MODE_FULL（全尺寸滚动）：返回系统为桌面多页滚动预留的可视区
+     *   （WallpaperManager.desiredMinimumWidth/Height，多数机型约为屏幕宽 2 倍），
+     *   即原行为——壁纸比屏幕宽，翻页时横向平移、横跨多页。
      */
     fun targetSize(context: Context): Pair<Int, Int> {
         val dm = context.resources.displayMetrics
+        if (Prefs.mode(context) == Prefs.MODE_FULL) {
+            val wm = WallpaperManager.getInstance(context)
+            var w = wm.desiredMinimumWidth
+            var h = wm.desiredMinimumHeight
+            if (w <= 0 || h <= 0) {
+                w = dm.widthPixels
+                h = dm.heightPixels
+            }
+            return w to h
+        }
+        // 单屏：恰好一屏的真实像素
         return dm.widthPixels to dm.heightPixels
     }
 
@@ -90,14 +101,19 @@ object WallpaperUpdater {
 
     private fun applyWallpaper(context: Context, bmp: Bitmap) {
         val wm = WallpaperManager.getInstance(context)
-        // 关键：把桌面壁纸可视区锁定为「恰好一屏」，关闭翻页时的横向滚动/横跨多页。
-        // 这是 Android 框架提供的标准做法（minSdk 24 已原生支持）；个别定制 launcher
-        // 可能忽略该建议，但 AOSP / Google 桌面 / 多数国产 ROM 均生效。
-        try {
-            wm.suggestDesiredDimensions(bmp.width, bmp.height)
-            Logger.i("已请求锁死壁纸为单屏 ${bmp.width}×${bmp.height}（关闭跨页滚动）")
-        } catch (e: Exception) {
-            Logger.w("suggestDesiredDimensions 调用失败（不致命，部分启动器会忽略）", e)
+        val single = Prefs.mode(context) == Prefs.MODE_SINGLE
+        if (single) {
+            // 关键：把桌面壁纸可视区锁定为「恰好一屏」，关闭翻页时的横向滚动/横跨多页。
+            // 这是 Android 框架提供的标准做法（minSdk 24 已原生支持）；个别定制 launcher
+            // 可能忽略该建议，但 AOSP / Google 桌面 / 多数国产 ROM 均生效。
+            try {
+                wm.suggestDesiredDimensions(bmp.width, bmp.height)
+                Logger.i("已请求锁死壁纸为单屏 ${bmp.width}×${bmp.height}（关闭跨页滚动）")
+            } catch (e: Exception) {
+                Logger.w("suggestDesiredDimensions 调用失败（不致命，部分启动器会忽略）", e)
+            }
+        } else {
+            Logger.i("全尺寸模式：保持桌面翻页横移（不锁定单屏），壁纸 ${bmp.width}×${bmp.height}")
         }
         Logger.i("设为桌面壁纸 ${bmp.width}×${bmp.height}")
         wm.setBitmap(bmp)
