@@ -16,6 +16,7 @@ object Prefs {
     private const val K_PROXY = "proxy"
     private const val K_MODE = "wallpaper_mode"
     private const val K_NEXT_ALARM = "next_alarm_ms"
+    private const val K_KEEPALIVE = "keep_alive"
 
     /** 壁纸铺法（是否固定单屏 / 随桌面翻页横移） */
     const val MODE_SINGLE = "SINGLE"   // 固定单屏：完整居中，不随桌面翻页横移
@@ -70,4 +71,12 @@ object Prefs {
      */
     fun nextAlarmAt(c: Context): Long = sp(c).getLong(K_NEXT_ALARM, 0L)
     fun setNextAlarmAt(c: Context, v: Long) = sp(c).edit { putLong(K_NEXT_ALARM, v) }
+
+    /**
+     * 常驻前台服务保活（默认开启）。
+     * 一加/ColorOS 等激进 ROM 会拦截精确闹钟，靠前台服务保证进程存活与定时精确。
+     * 关闭后退回纯闹钟模式：更省电，但在部分 ROM 上可能不触发。
+     */
+    fun keepAlive(c: Context): Boolean = sp(c).getBoolean(K_KEEPALIVE, true)
+    fun setKeepAlive(c: Context, v: Boolean) = sp(c).edit { putBoolean(K_KEEPALIVE, v) }
 }

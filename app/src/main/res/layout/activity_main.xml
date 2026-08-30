@@ -85,6 +85,21 @@
                 android:textSize="13sp"
                 android:textColor="?android:attr/textColorSecondary" />
 
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/swKeepAlive"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/label_keepalive" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="@string/tip_keepalive"
+                android:textSize="12sp"
+                android:textColor="?android:attr/textColorSecondary" />
+
             <TextView
                 android:id="@+id/tvAlarmPerm"
                 android:layout_width="match_parent"

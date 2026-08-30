@@ -1,6 +1,8 @@
 package com.pokebox.himawari8
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -19,6 +21,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.appcompat.widget.Toolbar
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
@@ -57,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var spStyle: Spinner
     private lateinit var spMode: Spinner
     private lateinit var swAutoUpdate: SwitchCompat
+    private lateinit var swKeepAlive: SwitchCompat
     private lateinit var swLockScreen: SwitchCompat
     private lateinit var btnBattery: Button
     private lateinit var btnViewLog: Button
@@ -85,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         spStyle = findViewById(R.id.spStyle)
         spMode = findViewById(R.id.spMode)
         swAutoUpdate = findViewById(R.id.swAutoUpdate)
+        swKeepAlive = findViewById(R.id.swKeepAlive)
         swLockScreen = findViewById(R.id.swLockScreen)
         btnBattery = findViewById(R.id.btnBattery)
         btnViewLog = findViewById(R.id.btnViewLog)
@@ -125,6 +131,8 @@ class MainActivity : AppCompatActivity() {
             // 间隔变更要按新值重排；不能用 enable()，那会认为「已排定」而跳过
             Scheduler.reschedule(this)
             refreshNextUpdate()
+            // 常驻服务内部定时器也要按新间隔重排（onStartCommand 会重设）
+            applyKeepAlive()
         }
         spLevel.onItemSelectedListener = simpleListener { pos ->
             val lv = levelValues[pos]
@@ -147,6 +155,17 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(
                 this,
                 if (checked) "已开启自动更新" else "已关闭自动更新",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        swKeepAlive.setOnCheckedChangeListener { _, checked ->
+            if (initializing) return@setOnCheckedChangeListener
+            Prefs.setKeepAlive(this, checked)
+            Logger.i("常驻保活服务 = $checked")
+            applyKeepAlive()
+            Toast.makeText(
+                this,
+                if (checked) "已开启常驻保活服务" else "已关闭常驻保活服务",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -226,9 +245,43 @@ class MainActivity : AppCompatActivity() {
             false
         }
         refreshNextUpdate()
+        applyKeepAlive()
         if (needUpdate && !updating) {
             Logger.i("检测到需要补一次更新，立即执行")
             updateNow()
+        }
+    }
+
+    /** 按开关启停常驻前台服务；Android 13+ 需先拿到通知权限。 */
+    private fun applyKeepAlive() {
+        val on = Prefs.autoUpdate(this) && Prefs.keepAlive(this)
+        if (!on) {
+            WallpaperForegroundService.stop(this)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            Logger.i("请求通知权限（常驻服务需要）")
+            ActivityCompat.requestPermissions(
+                this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY
+            )
+            return // 等用户决定后再启动，避免在授权前白启动
+        }
+        WallpaperForegroundService.start(this)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFY) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            Logger.i("通知权限结果 = $granted")
+            applyKeepAlive()
         }
     }
 
@@ -330,6 +383,7 @@ class MainActivity : AppCompatActivity() {
         spStyle.setSelection(styleValues.indexOf(Prefs.style(this)).coerceAtLeast(0))
         spMode.setSelection(modeValues.indexOf(Prefs.mode(this)).coerceAtLeast(0))
         swAutoUpdate.isChecked = Prefs.autoUpdate(this)
+        swKeepAlive.isChecked = Prefs.keepAlive(this)
         swLockScreen.isChecked = Prefs.setLockScreen(this)
         etProxy.setText(Prefs.proxy(this))
         initializing = false
@@ -344,4 +398,8 @@ class MainActivity : AppCompatActivity() {
 
             override fun onNothingSelected(parent: AdapterView<*>) {}
         }
+
+    private companion object {
+        const val REQ_NOTIFY = 2001
+    }
 }

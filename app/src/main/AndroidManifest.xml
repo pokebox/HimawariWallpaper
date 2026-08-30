@@ -24,6 +24,18 @@
     -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!--
+        常驻前台服务：为拦截闹钟的激进 ROM（如 ColorOS）兜底。
+        实测一加12 上精确闹钟虽能排入系统，到点后却不被派发，只能靠前台服务保进程。
+        Android 14 起前台服务必须声明类型，此处用 specialUse 并给出用途说明。
+        POST_NOTIFICATIONS 用于显示常驻通知（Android 13+ 需用户授权；
+        未授权时服务仍可运行，仅通知不可见）。
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 避免 CPU 深度睡眠导致定时被延后（普通权限，安装即授予） -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="true"
@@ -64,6 +76,16 @@
             android:name=".AlarmReceiver"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- 常驻前台服务：保证进程存活，为被 ROM 拦截的闹钟兜底 -->
+        <service
+            android:name=".WallpaperForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="按设定间隔自动更新向日葵8号卫星壁纸" />
+        </service>
     </application>
 
 </manifest>

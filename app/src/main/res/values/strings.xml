@@ -32,6 +32,7 @@
     <string name="section_other">其它</string>
 
     <string name="label_auto_update">开启自动更新（含开机后自动恢复）</string>
+    <string name="label_keepalive">常驻保活服务（激进 ROM 必需）</string>
     <string name="label_interval">更新间隔（Android 最短 15 分钟）</string>
     <string name="label_lock_screen">同时设置为锁屏壁纸</string>
     <string name="label_level">清晰度（每边瓦片数，越高越清晰）</string>
@@ -42,6 +43,9 @@
 
     <string name="tip_battery">若长时间未自动更新，请把本应用加入电池优化白名单，并关闭厂商省电策略对该应用的限制。</string>
     <string name="tip_alarm_permission">未获得「闹钟和提醒」权限，定时更新会退化为不精确模式（可能被系统延后数小时）。建议开启以保证按时更新。</string>
+    <string name="tip_keepalive">一加/ColorOS 等系统会拦截后台闹钟导致定时更新不触发。开启后以常驻前台服务保证按时更新，通知设为最低优先级、不在状态栏显示图标；关闭则退回纯闹钟模式（更省电，但部分 ROM 上可能不触发）。</string>
+    <string name="notify_channel_name">后台更新服务</string>
+    <string name="notify_keepalive_text">后台自动更新已启用</string>
 
     <string-array name="interval_labels">
         <item>15 分钟</item>

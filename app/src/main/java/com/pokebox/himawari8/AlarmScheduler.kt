@@ -51,13 +51,29 @@ object AlarmScheduler {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = tickPendingIntent(context)
 
-        if (canScheduleExact(context)) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-            Logger.i("已排定精确闹钟 ${fmt(triggerAt)}（${delay / 60_000} 分钟后）")
-        } else {
-            // 无精确闹钟权限：退回窗口闹钟，仍能穿透 Doze，但触发时刻不保证精确
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-            Logger.w("无精确闹钟权限，回退窗口闹钟 ${fmt(triggerAt)}（时刻不保证精确）")
+        when {
+            // 保活模式：用 setAlarmClock。它被系统当作「用户闹钟」处理，优先级最高，
+            // 是实测中唯一有望穿透 ColorOS 拦截的方式；代价是状态栏会显示一个闹钟图标。
+            Prefs.keepAlive(context) -> {
+                val showPi = PendingIntent.getActivity(
+                    context, 1,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, showPi), pi)
+                Logger.i("已排定用户级闹钟 ${fmt(triggerAt)}（${delay / 60_000} 分钟后）")
+            }
+
+            canScheduleExact(context) -> {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                Logger.i("已排定精确闹钟 ${fmt(triggerAt)}（${delay / 60_000} 分钟后）")
+            }
+
+            else -> {
+                // 无精确闹钟权限：退回窗口闹钟，仍能穿透 Doze，但触发时刻不保证精确
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                Logger.w("无精确闹钟权限，回退窗口闹钟 ${fmt(triggerAt)}（时刻不保证精确）")
+            }
         }
         Prefs.setNextAlarmAt(context, triggerAt)
     }
