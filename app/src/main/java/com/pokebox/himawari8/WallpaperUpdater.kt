@@ -11,7 +11,7 @@ import java.io.FileOutputStream
  * 壁纸更新流程（供界面「立即获取最新图像」与后台周期任务共用）。
  *
  * 注意：[run] 是阻塞操作（联网 + 解码），必须在非主线程调用；
- * 界面侧由 MainActivity 起线程执行，后台侧由 WorkManager 的 Worker 执行。
+ * 界面侧由 MainActivity 起线程执行，后台侧由 AlarmReceiver 起线程执行。
  *
  * 全过程写入 [Logger]，可在「日志」页面回看。
  */

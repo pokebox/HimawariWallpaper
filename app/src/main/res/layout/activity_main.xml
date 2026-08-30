@@ -77,9 +77,37 @@
                 android:text="@string/label_auto_update" />
 
             <TextView
+                android:id="@+id/tvNextUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="@string/next_update_unknown"
+                android:textSize="13sp"
+                android:textColor="?android:attr/textColorSecondary" />
+
+            <TextView
+                android:id="@+id/tvAlarmPerm"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/tip_alarm_permission"
+                android:textSize="12sp"
+                android:textColor="#FFB74D"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnAlarmPerm"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/action_alarm_permission"
+                android:visibility="gone" />
+
+            <TextView
                 style="@style/FieldLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:text="@string/label_interval" />
 
             <Spinner

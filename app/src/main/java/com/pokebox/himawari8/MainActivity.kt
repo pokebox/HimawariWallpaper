@@ -22,6 +22,9 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 设置与主界面。
@@ -58,6 +61,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBattery: Button
     private lateinit var btnViewLog: Button
     private lateinit var etProxy: EditText
+    private lateinit var tvNextUpdate: TextView
+    private lateinit var tvAlarmPerm: TextView
+    private lateinit var btnAlarmPerm: Button
 
     /** 初始化下拉框时抑制回调，避免一进来就重复排任务 */
     private var initializing = true
@@ -83,6 +89,9 @@ class MainActivity : AppCompatActivity() {
         btnBattery = findViewById(R.id.btnBattery)
         btnViewLog = findViewById(R.id.btnViewLog)
         etProxy = findViewById(R.id.etProxy)
+        tvNextUpdate = findViewById(R.id.tvNextUpdate)
+        tvAlarmPerm = findViewById(R.id.tvAlarmPerm)
+        btnAlarmPerm = findViewById(R.id.btnAlarmPerm)
 
         etProxy.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) {
@@ -113,7 +122,9 @@ class MainActivity : AppCompatActivity() {
             val min = intervalValues[pos]
             Prefs.setIntervalMin(this, min)
             Logger.i("设置更新间隔 = $min 分钟")
-            applyScheduler()
+            // 间隔变更要按新值重排；不能用 enable()，那会认为「已排定」而跳过
+            Scheduler.reschedule(this)
+            refreshNextUpdate()
         }
         spLevel.onItemSelectedListener = simpleListener { pos ->
             val lv = levelValues[pos]
@@ -145,11 +156,15 @@ class MainActivity : AppCompatActivity() {
             Logger.i("同时设锁屏 = $checked")
         }
         btnBattery.setOnClickListener { openBatterySettings() }
+        btnAlarmPerm.setOnClickListener { openExactAlarmSettings() }
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        // 回到前台时复查一次：若闹钟逾期未触发则自愈重排并补更
+        applyScheduler()
+        refreshAlarmPermission()
     }
 
     // ------------------------------------------------------------------ 逻辑
@@ -199,9 +214,68 @@ class MainActivity : AppCompatActivity() {
         if (bmp != null) ivPreview.setImageBitmap(bmp)
     }
 
+    /**
+     * 复查定时更新状态。
+     * [Scheduler.enable] 返回 true 表示「尚未排定」或「闹钟逾期未触发」，此时补一次更新。
+     */
     private fun applyScheduler() {
-        if (Prefs.autoUpdate(this)) Scheduler.enable(this) else Scheduler.disable(this)
+        val needUpdate = if (Prefs.autoUpdate(this)) {
+            Scheduler.enable(this)
+        } else {
+            Scheduler.disable(this)
+            false
+        }
+        refreshNextUpdate()
+        if (needUpdate && !updating) {
+            Logger.i("检测到需要补一次更新，立即执行")
+            updateNow()
+        }
     }
+
+    /** 显示下一次自动更新的时刻，让「自动更新到底排没排上」一目了然。 */
+    private fun refreshNextUpdate() {
+        val next = Prefs.nextAlarmAt(this)
+        tvNextUpdate.text = when {
+            !Prefs.autoUpdate(this) -> getString(R.string.next_update_off)
+            next <= 0L -> getString(R.string.next_update_unknown)
+            else -> {
+                val diffMin = (next - System.currentTimeMillis()) / 60_000L
+                if (diffMin < 0) getString(R.string.next_update_overdue)
+                else getString(R.string.next_update_at, fmtTime(next), diffMin)
+            }
+        }
+    }
+
+    /** 无精确闹钟权限时提示用户授权（只打开系统设置页，不代其改动）。 */
+    private fun refreshAlarmPermission() {
+        val granted = AlarmScheduler.canScheduleExact(this)
+        tvAlarmPerm.visibility = if (granted) View.GONE else View.VISIBLE
+        btnAlarmPerm.visibility = if (granted) View.GONE else View.VISIBLE
+        if (!granted) Logger.w("缺少精确闹钟权限，定时更新将退化为不精确模式")
+    }
+
+    private fun openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                        .setData(Uri.parse("package:$packageName"))
+                )
+                return
+            } catch (ignored: Exception) {
+            }
+        }
+        try {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:$packageName"))
+            )
+        } catch (ignored: Exception) {
+        }
+    }
+
+    private fun fmtTime(ms: Long): String =
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
     /** 引导用户把本应用加入电池优化白名单，避免周期任务被系统休眠掐断。 */
     private fun openBatterySettings() {

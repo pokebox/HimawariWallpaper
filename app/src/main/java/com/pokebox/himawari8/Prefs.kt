@@ -15,6 +15,7 @@ object Prefs {
     private const val K_STATUS = "last_status"
     private const val K_PROXY = "proxy"
     private const val K_MODE = "wallpaper_mode"
+    private const val K_NEXT_ALARM = "next_alarm_ms"
 
     /** 壁纸铺法（是否固定单屏 / 随桌面翻页横移） */
     const val MODE_SINGLE = "SINGLE"   // 固定单屏：完整居中，不随桌面翻页横移
@@ -26,7 +27,10 @@ object Prefs {
     const val STYLE_STRETCH = "STRETCH"  // 拉伸铺满，不保持比例
     const val STYLE_CENTER = "CENTER"    // 原始大小，居中裁剪
 
-    /** Android WorkManager 周期任务最短间隔（分钟） */
+    /**
+     * 最短更新间隔（分钟）。
+     * 改用 AlarmManager 后框架已无 15 分钟下限，此处保留 15 是为避免过于频繁联网耗电。
+     */
     const val MIN_INTERVAL_MIN = 15
 
     private fun sp(c: Context) = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -59,4 +63,11 @@ object Prefs {
      */
     fun proxy(c: Context): String = sp(c).getString(K_PROXY, "") ?: ""
     fun setProxy(c: Context, v: String) = sp(c).edit { putString(K_PROXY, v.trim()) }
+
+    /**
+     * 下一次定时更新的触发时刻（epoch millis），0 表示未排定。
+     * 用于在界面上直观显示「自动更新是否真的排上了」。
+     */
+    fun nextAlarmAt(c: Context): Long = sp(c).getLong(K_NEXT_ALARM, 0L)
+    fun setNextAlarmAt(c: Context, v: Long) = sp(c).edit { putLong(K_NEXT_ALARM, v) }
 }
